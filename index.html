@@ -622,18 +622,69 @@
   document.getElementById('consultBtn').addEventListener('click', () => {
     haptic('light');
     document.getElementById('consultText').value = '';
+    document.getElementById('consultText').style.borderColor = '';
     document.getElementById('consultModalBody').querySelector('h2').textContent = 'Bepul qisqa maslahat';
     consultModal.classList.add('open');
   });
   document.getElementById('consultCancel').addEventListener('click', () => consultModal.classList.remove('open'));
-  document.getElementById('consultSubmit').addEventListener('click', () => {
-    const val = document.getElementById('consultText').value.trim();
-    if (!val) { haptic('error'); return; }
-    haptic('success');
-    consultModal.classList.remove('open');
-    toast.textContent = 'Savolingiz qabul qilindi ✓';
+  const consultSubmit = document.getElementById('consultSubmit');
+  const consultTextEl = document.getElementById('consultText');
+
+  function showToast(msg, ms){
+    toast.textContent = msg;
     toast.classList.add('show');
-    setTimeout(() => toast.classList.remove('show'), 2600);
+    setTimeout(() => toast.classList.remove('show'), ms || 2600);
+  }
+
+  consultSubmit.addEventListener('click', () => {
+    if (consultSubmit.disabled) return;
+    const val = consultTextEl.value.trim();
+    if (!val) {
+      consultTextEl.focus();
+      consultTextEl.style.borderColor = '#e05252';
+      haptic('error');
+      showToast('Iltimos, savolingizni yozing', 2200);
+      return;
+    }
+    consultTextEl.style.borderColor = '';
+
+    // Yuborilayotganda tugmani bloklaymiz — ikki marta bosilmasin
+    consultSubmit.disabled = true;
+    const oldLabel = consultSubmit.textContent;
+    consultSubmit.textContent = 'Yuborilmoqda...';
+
+    function finish(failed, errorCode){
+      consultSubmit.disabled = false;
+      consultSubmit.textContent = oldLabel;
+      if (failed) {
+        // Oyna ochiq qoladi — yozilgan savol yo'qolmaydi, qayta urinish mumkin
+        haptic('error');
+        showToast('Xatolik yuz berdi (' + (errorCode || 'noma\'lum') + ') — qayta urinib ko\'ring', 3200);
+        return;
+      }
+      haptic('success');
+      consultModal.classList.remove('open');
+      showToast('Savolingiz yuborildi ✓', 2600);
+    }
+
+    if (!BACKEND_ORDER_URL) { finish(true, 'backend_yoq'); return; }
+
+    fetch(BACKEND_ORDER_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'maslahat',
+        text: val,
+        group_name: currentGroup ? GROUP_INFO[currentGroup].name : '',
+        init_data: tg ? tg.initData : null,
+      }),
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok) finish(false);
+        else { console.error('Consult backend error:', res.status, data); finish(true, data.error || res.status); }
+      })
+      .catch((err) => { console.error('Consult network error:', err); finish(true, 'network'); });
   });
 
   // ---- Support modal ----
